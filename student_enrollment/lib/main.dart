@@ -1,21 +1,28 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
-void main() {
+import 'core/db_connection.dart';
+import 'models/student.dart';
+import 'models/subject.dart';
+import 'models/schedule.dart';
+import 'viewmodels/student_viewmodel.dart';
+import 'viewmodels/enrollment_viewmodel.dart';
+import 'repositories/subject_repository.dart';
+import 'repositories/schedule_repository.dart';
+import 'repositories/enrollment_repository.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await dotenv.load(fileName: '.env');
   runApp(const MyApp());
 }
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key, this.initialRoute = StudentListScreen.routeName});
-
   final String initialRoute;
 
   Route<dynamic>? _onGenerateRoute(RouteSettings settings) {
     if (settings.name != StudentDetailsScreen.routeName) return null;
-
     final arguments = settings.arguments;
     if (arguments == null) {
       return MaterialPageRoute<void>(
@@ -30,7 +37,6 @@ class MyApp extends StatelessWidget {
         'Expected StudentDetailsRouteArguments.',
       );
     }
-
     return MaterialPageRoute<void>(
       settings: settings,
       builder: (context) => StudentDetailsScreen(
@@ -60,248 +66,19 @@ class MyApp extends StatelessWidget {
   }
 }
 
-// Student class
-class Student {
-  final String? image;
-  final String name;
-  final String course;
-  final String yearLevel;
-  final bool isActive;
-  final int age;
-  final String hobby;
-  final String studentId;
-  final String email;
-  final String favoriteSubject;
-
-  const Student({
-    required this.image,
-    required this.name,
-    required this.course,
-    required this.yearLevel,
-    required this.isActive,
-    required this.age,
-    required this.hobby,
-    required this.studentId,
-    required this.email,
-    required this.favoriteSubject,
-  });
-
-  Map<String, Object?> toJson() => {
-    'image': image,
-    'name': name,
-    'course': course,
-    'yearLevel': yearLevel,
-    'isActive': isActive,
-    'age': age,
-    'hobby': hobby,
-    'studentId': studentId,
-    'email': email,
-    'favoriteSubject': favoriteSubject,
-  };
-
-  factory Student.fromJson(Map<String, dynamic> json) {
-    String requiredString(String key) {
-      final value = json[key];
-      if (value is! String) {
-        throw FormatException('Student field "$key" must be a string.');
-      }
-      return value;
-    }
-
-    final image = json['image'];
-    if (image != null && image is! String) {
-      throw const FormatException('Student field "image" must be a string.');
-    }
-
-    final isActive = json['isActive'];
-    if (isActive is! bool) {
-      throw const FormatException(
-        'Student field "isActive" must be a boolean.',
-      );
-    }
-
-    final age = json['age'];
-    if (age is! int) {
-      throw const FormatException('Student field "age" must be an integer.');
-    }
-
-    return Student(
-      image: image as String?,
-      name: requiredString('name'),
-      course: requiredString('course'),
-      yearLevel: requiredString('yearLevel'),
-      isActive: isActive,
-      age: age,
-      hobby: requiredString('hobby'),
-      studentId: requiredString('studentId'),
-      email: requiredString('email'),
-      favoriteSubject: requiredString('favoriteSubject'),
-    );
-  }
-}
-
-class _StudentStorageException implements Exception {
-  const _StudentStorageException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}
-
-void _showStudentStorageError(
-  BuildContext context,
-  _StudentStorageException error,
-) {
-  ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(error.message)));
-}
-
-class _StudentStorage {
-  static const _storageKey = 'student_records';
-
-  static Future<List<Student>?> load() async {
-    try {
-      final preferences = await SharedPreferences.getInstance();
-      final encodedRecords = preferences.getString(_storageKey);
-      if (encodedRecords == null) return null;
-
-      final decodedRecords = jsonDecode(encodedRecords);
-      if (decodedRecords is! List) {
-        throw const FormatException('Saved student records must be a list.');
-      }
-
-      return decodedRecords.map((record) {
-        if (record is! Map<String, dynamic>) {
-          throw const FormatException('A saved student record is invalid.');
-        }
-        return Student.fromJson(record);
-      }).toList();
-    } on PlatformException catch (error) {
-      throw _StudentStorageException(
-        'Could not load student records: ${error.message ?? error.code}',
-      );
-    } on MissingPluginException catch (error) {
-      throw _StudentStorageException(
-        'Could not load student records: ${error.message}',
-      );
-    }
-  }
-
-  static Future<void> save(List<Student> students) async {
-    try {
-      final preferences = await SharedPreferences.getInstance();
-      final saved = await preferences.setString(
-        _storageKey,
-        jsonEncode(students.map((student) => student.toJson()).toList()),
-      );
-      if (!saved) {
-        throw const _StudentStorageException(
-          'Student records could not be saved locally.',
-        );
-      }
-    } on PlatformException catch (error) {
-      throw _StudentStorageException(
-        'Could not save student records: ${error.message ?? error.code}',
-      );
-    } on MissingPluginException catch (error) {
-      throw _StudentStorageException(
-        'Could not save student records: ${error.message}',
-      );
-    }
-  }
-}
-
 class StudentDetailsRouteArguments {
   const StudentDetailsRouteArguments({
     required this.student,
     required this.onStudentSaved,
   });
-
   final Student student;
   final Future<bool> Function(String, Student) onStudentSaved;
 }
 
-// Student list
-final List<Student> students = [
-  const Student(
-    image: 'assets/121.jpg',
-    name: 'Keith Sins',
-    course: 'BS Information Technology',
-    yearLevel: '3rd Year',
-    isActive: true,
-    age: 29,
-    hobby: 'Sleeping',
-    studentId: '2023-0001',
-    email: 'KeithSins@gmail.com',
-    favoriteSubject: 'Mobile Development',
-  ),
-  const Student(
-    image: 'assets/122.jpg',
-    name: 'Clyde lilicon',
-    course: 'BS Information Technology',
-    yearLevel: '3rd Year',
-    isActive: false,
-    age: 17,
-    hobby: 'Basketball',
-    studentId: '2023-0002',
-    email: 'clyde.tibursho@gmail.com',
-    favoriteSubject: 'Algorithms',
-  ),
-  const Student(
-    image: 'assets/123.jpg',
-    name: 'Antonio Badi',
-    course: 'BS Information Technology',
-    yearLevel: '3rd Year',
-    isActive: true,
-    age: 21,
-    hobby: 'Reading',
-    studentId: '2022-0003',
-    email: 'antoniobadi@gmail.com',
-    favoriteSubject: 'Database Systems',
-  ),
-  const Student(
-    image: 'assets/124.jpg',
-    name: 'Carl gaye',
-    course: 'BS Information Technology',
-    yearLevel: '3rd Year',
-    isActive: false,
-    age: 25,
-    hobby: 'Dancing',
-    studentId: '2025-0004',
-    email: 'carl.gaye@gmail.com',
-    favoriteSubject: 'Web Development',
-  ),
-  const Student(
-    image: 'assets/125.jpg',
-    name: 'Liam Badingon',
-    course: 'BS Information Technology',
-    yearLevel: '3rd Year',
-    isActive: true,
-    age: 20,
-    hobby: 'Cycling',
-    studentId: '2023-0005',
-    email: 'liam.badingon@gmail.com',
-    favoriteSubject: 'Embedded Systems',
-  ),
-  const Student(
-    image: 'assets/parbs.jpg',
-    name: 'Allan Iskobar',
-    course: 'BS Information Technology',
-    yearLevel: '3rd Year',
-    isActive: false,
-    age: 24,
-    hobby: 'Cycling',
-    studentId: '2023-0006',
-    email: 'allan.iskobar@gmail.com',
-    favoriteSubject: 'Dark Systems',
-  ),
-]..sort((first, second) => first.name.compareTo(second.name));
+// ----------------------------- StudentListScreen -----------------------------
 
 class StudentListScreen extends StatefulWidget {
   const StudentListScreen({super.key});
-
   static const routeName = '/student-list';
 
   @override
@@ -309,64 +86,38 @@ class StudentListScreen extends StatefulWidget {
 }
 
 class _StudentListScreenState extends State<StudentListScreen> {
-  final Set<String> _favoriteStudentIds = {};
-  bool _isLoading = true;
-  String? _loadError;
+  late final StudentViewModel _viewModel;
 
   @override
   void initState() {
     super.initState();
-    _loadStudents();
+    _viewModel = StudentViewModel();
+    _viewModel.addListener(() {
+      if (mounted) setState(() {});
+    });
+    _bootstrap();
   }
 
-  Future<void> _loadStudents() async {
-    await Future<void>.delayed(const Duration(seconds: 1));
-    try {
-      final savedStudents = await _StudentStorage.load();
-      if (!mounted) return;
-
-      if (savedStudents != null) {
-        students
-          ..clear()
-          ..addAll(savedStudents)
-          ..sort((first, second) => first.name.compareTo(second.name));
-      }
-
-      setState(() {
-        _isLoading = false;
-        _loadError = null;
-      });
-    } on FormatException catch (error) {
-      _setLoadError('Saved student data is invalid: ${error.message}');
-    } on _StudentStorageException catch (error) {
-      _setLoadError(error.message);
-    }
-  }
-
-  void _setLoadError(String message) {
+  Future<void> _bootstrap() async {
+    final ok = await DbConnection.instance.testConnection();
     if (!mounted) return;
-    setState(() {
-      _isLoading = false;
-      _loadError = message;
-    });
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Database connection failed.')),
+      );
+    }
+    await _viewModel.loadStudents();
   }
 
-  void _retryLoadingStudents() {
-    setState(() {
-      _isLoading = true;
-      _loadError = null;
-    });
-    _loadStudents();
+  @override
+  void dispose() {
+    _viewModel.dispose();
+    super.dispose();
   }
 
   void _toggleFavorite(Student student) {
-    setState(() {
-      if (!_favoriteStudentIds.add(student.studentId)) {
-        _favoriteStudentIds.remove(student.studentId);
-      }
-    });
-
-    final isFavorite = _favoriteStudentIds.contains(student.studentId);
+    _viewModel.toggleFavorite(student);
+    final isFavorite = _viewModel.isFavorite(student);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -380,39 +131,15 @@ class _StudentListScreenState extends State<StudentListScreen> {
   }
 
   Future<void> _deleteStudent(Student student) async {
-    final previousStudents = List<Student>.from(students);
-    final wasFavorite = _favoriteStudentIds.contains(student.studentId);
-    setState(() {
-      students.removeWhere(
-        (currentStudent) => currentStudent.studentId == student.studentId,
-      );
-      _favoriteStudentIds.remove(student.studentId);
-    });
-
-    try {
-      await _StudentStorage.save(students);
-    } on _StudentStorageException catch (error) {
-      if (!mounted) {
-        students
-          ..clear()
-          ..addAll(previousStudents);
-        return;
-      }
-      setState(() {
-        students
-          ..clear()
-          ..addAll(previousStudents);
-        if (wasFavorite) _favoriteStudentIds.add(student.studentId);
-      });
-      _showStudentStorageError(context, error);
-      return;
-    }
-
+    final ok = await _viewModel.deleteStudent(student);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${student.name} removed from the directory.'),
-        duration: const Duration(seconds: 2),
+        content: Text(
+          ok
+              ? '${student.name} removed.'
+              : (_viewModel.error ?? 'Could not delete student.'),
+        ),
       ),
     );
   }
@@ -422,7 +149,7 @@ class _StudentListScreenState extends State<StudentListScreen> {
       StudentDetailsScreen.routeName,
       arguments: StudentDetailsRouteArguments(
         student: student,
-        onStudentSaved: _updateStudent,
+        onStudentSaved: _viewModel.updateStudent,
       ),
     );
   }
@@ -430,66 +157,11 @@ class _StudentListScreenState extends State<StudentListScreen> {
   Future<void> _openAddStudent() async {
     await Navigator.of(context).pushNamed<void>(AddStudentScreen.routeName);
     if (!mounted) return;
-
-    setState(() {
-      students.sort((first, second) => first.name.compareTo(second.name));
-    });
-  }
-
-  Future<bool> _updateStudent(
-    String existingStudentId,
-    Student updatedStudent,
-  ) async {
-    final studentIndex = students.indexWhere(
-      (student) => student.studentId == existingStudentId,
-    );
-    if (studentIndex == -1) {
-      throw StateError(
-        'Student $existingStudentId is no longer in the directory.',
-      );
-    }
-    if (students.any(
-      (student) =>
-          student.studentId == updatedStudent.studentId &&
-          student.studentId != existingStudentId,
-    )) {
-      _showStudentStorageError(
-        context,
-        const _StudentStorageException(
-          'A student with this ID already exists.',
-        ),
-      );
-      return false;
-    }
-
-    final previousStudent = students[studentIndex];
-    setState(() {
-      students[studentIndex] = updatedStudent;
-      students.sort((first, second) => first.name.compareTo(second.name));
-    });
-
-    try {
-      await _StudentStorage.save(students);
-      return true;
-    } on _StudentStorageException catch (error) {
-      final currentIndex = students.indexWhere(
-        (student) => student.studentId == updatedStudent.studentId,
-      );
-      if (mounted) {
-        setState(() {
-          if (currentIndex != -1) students[currentIndex] = previousStudent;
-          students.sort((first, second) => first.name.compareTo(second.name));
-        });
-        _showStudentStorageError(context, error);
-      } else if (currentIndex != -1) {
-        students[currentIndex] = previousStudent;
-      }
-      return false;
-    }
+    await _viewModel.loadStudents();
   }
 
   Widget _buildDirectoryContent() {
-    if (_loadError != null) {
+    if (_viewModel.error != null && _viewModel.students.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -498,10 +170,10 @@ class _StudentListScreenState extends State<StudentListScreen> {
             children: [
               const Icon(Icons.error_outline, size: 40),
               const SizedBox(height: 12),
-              Text(_loadError!, textAlign: TextAlign.center),
+              Text(_viewModel.error!, textAlign: TextAlign.center),
               const SizedBox(height: 12),
               TextButton.icon(
-                onPressed: _retryLoadingStudents,
+                onPressed: _viewModel.loadStudents,
                 icon: const Icon(Icons.refresh),
                 label: const Text('Retry'),
               ),
@@ -511,34 +183,33 @@ class _StudentListScreenState extends State<StudentListScreen> {
       );
     }
 
-    if (_isLoading) {
+    if (_viewModel.isLoading) {
       return const _LoadingStudentState();
     }
-
-    if (students.isEmpty) {
+    if (_viewModel.students.isEmpty) {
       return const _EmptyStudentState();
     }
 
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
-        child: ListView(
+        child: ListView.builder(
           padding: const EdgeInsets.all(16),
-          children: students
-              .map(
-                (student) => Padding(
-                  key: ValueKey(student.studentId),
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: StudentCard(
-                    student: student,
-                    isFavorite: _favoriteStudentIds.contains(student.studentId),
-                    onFavoritePressed: () => _toggleFavorite(student),
-                    onDeletePressed: () => _deleteStudent(student),
-                    onTap: () => _openStudentDetails(student),
-                  ),
-                ),
-              )
-              .toList(),
+          itemCount: _viewModel.students.length,
+          itemBuilder: (context, index) {
+            final student = _viewModel.students[index];
+            return Padding(
+              key: ValueKey(student.studentId),
+              padding: const EdgeInsets.only(bottom: 14),
+              child: StudentCard(
+                student: student,
+                isFavorite: _viewModel.isFavorite(student),
+                onFavoritePressed: () => _toggleFavorite(student),
+                onDeletePressed: () => _deleteStudent(student),
+                onTap: () => _openStudentDetails(student),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -557,6 +228,26 @@ class _StudentListScreenState extends State<StudentListScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Manage Subjects',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const SubjectManagementScreen(),
+              ),
+            ),
+            icon: const Icon(Icons.book_outlined),
+          ),
+          IconButton(
+            tooltip: 'Manage Schedules',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const ScheduleManagementScreen(),
+              ),
+            ),
+            icon: const Icon(Icons.calendar_month_outlined),
+          ),
+          IconButton(
             tooltip: 'Add Student',
             onPressed: _openAddStudent,
             icon: const Icon(Icons.person_add_alt_1_outlined),
@@ -565,7 +256,7 @@ class _StudentListScreenState extends State<StudentListScreen> {
             padding: const EdgeInsets.only(right: 20),
             child: Center(
               child: Text(
-                '${students.length} Students',
+                '${_viewModel.students.length} Students',
                 style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
               ),
             ),
@@ -577,9 +268,10 @@ class _StudentListScreenState extends State<StudentListScreen> {
   }
 }
 
+// ----------------------------- AddStudentScreen -----------------------------
+
 class AddStudentScreen extends StatefulWidget {
   const AddStudentScreen({super.key});
-
   static const routeName = '/add-student';
 
   @override
@@ -593,6 +285,7 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
   final _courseController = TextEditingController();
   final _yearLevelController = TextEditingController();
   final _emailController = TextEditingController();
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -604,27 +297,13 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
     super.dispose();
   }
 
-  String? _validateRequired(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'This field is required.';
-    }
-    return null;
-  }
-
-  String? _validateStudentId(String? value) {
-    final requiredError = _validateRequired(value);
-    if (requiredError != null) return requiredError;
-
-    final studentId = value!.trim();
-    if (students.any((student) => student.studentId == studentId)) {
-      return 'A student with this ID already exists.';
-    }
-    return null;
-  }
+  String? _validateRequired(String? value) =>
+      (value == null || value.trim().isEmpty)
+      ? 'This field is required.'
+      : null;
 
   String? _validateEmail(String? value) {
-    final requiredError = _validateRequired(value);
-    if (requiredError != null) return requiredError;
+    if (_validateRequired(value) != null) return 'This field is required.';
     if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(value!.trim())) {
       return 'Enter a valid email address.';
     }
@@ -632,8 +311,7 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
   }
 
   String? _validateYearLevel(String? value) {
-    final requiredError = _validateRequired(value);
-    if (requiredError != null) return requiredError;
+    if (_validateRequired(value) != null) return 'This field is required.';
     if (!RegExp(
       r'^(1st|2nd|3rd|4th|5th|6th)\s+year$',
       caseSensitive: false,
@@ -669,7 +347,8 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
   }
 
   Future<void> _enrollStudent() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSubmitting || !_formKey.currentState!.validate()) return;
+    setState(() => _isSubmitting = true);
 
     final student = Student(
       image: null,
@@ -683,19 +362,20 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
       hobby: 'Not provided',
       favoriteSubject: 'Not provided',
     );
-    students.add(student);
 
-    try {
-      await _StudentStorage.save(students);
-    } on _StudentStorageException catch (error) {
-      students.removeWhere(
-        (currentStudent) => currentStudent.studentId == student.studentId,
-      );
-      if (mounted) _showStudentStorageError(context, error);
-      return;
-    }
+    final viewModel = StudentViewModel();
+    final ok = await viewModel.addStudent(student);
+    viewModel.dispose();
 
     if (!mounted) return;
+    setState(() => _isSubmitting = false);
+
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(viewModel.error ?? 'Could not add student.')),
+      );
+      return;
+    }
     Navigator.of(context).pop();
   }
 
@@ -729,7 +409,7 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
                     label: 'Student ID',
                     controller: _studentIdController,
                     key: 'enrollment-student-id',
-                    validator: _validateStudentId,
+                    validator: _validateRequired,
                   ),
                   _buildField(
                     label: 'Full Name',
@@ -761,8 +441,14 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
                   ),
                   const SizedBox(height: 4),
                   FilledButton.icon(
-                    onPressed: _enrollStudent,
-                    icon: const Icon(Icons.person_add_alt_1),
+                    onPressed: _isSubmitting ? null : _enrollStudent,
+                    icon: _isSubmitting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.person_add_alt_1),
                     label: const Text('Enroll Student'),
                   ),
                 ],
@@ -775,6 +461,8 @@ class _AddStudentScreenState extends State<AddStudentScreen> {
   }
 }
 
+// ----------------------------- StudentAvatar -----------------------------
+
 class StudentAvatar extends StatelessWidget {
   const StudentAvatar({
     super.key,
@@ -782,20 +470,22 @@ class StudentAvatar extends StatelessWidget {
     required this.name,
     required this.size,
   });
-
   final String? image;
   final String name;
   final double size;
 
   @override
   Widget build(BuildContext context) {
+    final initial = name.trim().isEmpty
+        ? '?'
+        : name.trim().substring(0, 1).toUpperCase();
     final fallback = Container(
       width: size,
       height: size,
       color: Colors.indigo.shade100,
       alignment: Alignment.center,
       child: Text(
-        name.substring(0, 1).toUpperCase(),
+        initial,
         style: TextStyle(
           fontSize: size * 0.4,
           fontWeight: FontWeight.w600,
@@ -803,21 +493,22 @@ class StudentAvatar extends StatelessWidget {
         ),
       ),
     );
-
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
-      child: image == null
+      child: image == null || image!.isEmpty
           ? fallback
           : Image.asset(
               image!,
               width: size,
               height: size,
               fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => fallback,
+              errorBuilder: (_, _, _) => fallback,
             ),
     );
   }
 }
+
+// ----------------------------- StudentCard -----------------------------
 
 class StudentCard extends StatelessWidget {
   const StudentCard({
@@ -828,7 +519,6 @@ class StudentCard extends StatelessWidget {
     required this.onDeletePressed,
     required this.onTap,
   });
-
   final Student student;
   final bool isFavorite;
   final VoidCallback onFavoritePressed;
@@ -850,7 +540,6 @@ class StudentCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Student header
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -859,9 +548,7 @@ class StudentCard extends StatelessWidget {
                     name: student.name,
                     size: 75,
                   ),
-
                   const SizedBox(width: 16),
-
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -873,9 +560,7 @@ class StudentCard extends StatelessWidget {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-
                         const SizedBox(height: 6),
-
                         Text(
                           student.course,
                           style: TextStyle(
@@ -883,9 +568,7 @@ class StudentCard extends StatelessWidget {
                             color: Colors.grey.shade700,
                           ),
                         ),
-
                         const SizedBox(height: 3),
-
                         Text(
                           student.yearLevel,
                           style: TextStyle(
@@ -894,9 +577,7 @@ class StudentCard extends StatelessWidget {
                             fontWeight: FontWeight.w500,
                           ),
                         ),
-
                         const SizedBox(height: 8),
-
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -939,13 +620,9 @@ class StudentCard extends StatelessWidget {
                   ),
                 ],
               ),
-
               const SizedBox(height: 16),
-
               Divider(height: 1, color: Colors.grey.shade200),
-
               const SizedBox(height: 14),
-
               if (isFavorite)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -975,27 +652,19 @@ class StudentCard extends StatelessWidget {
                     ),
                   ),
                 ),
-
-              // Student details
               Column(
                 children: [
                   _StudentDetail(label: 'Age', value: '${student.age}'),
-
                   _StudentDetail(label: 'Hobby', value: student.hobby),
-
                   _StudentDetail(label: 'Student ID', value: student.studentId),
-
                   _StudentDetail(label: 'Email', value: student.email),
-
                   _StudentDetail(
                     label: 'Favorite Subject',
                     value: student.favoriteSubject,
                   ),
                 ],
               ),
-
               const SizedBox(height: 8),
-
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
@@ -1021,15 +690,15 @@ class StudentCard extends StatelessWidget {
   }
 }
 
+// ----------------------------- StudentDetailsScreen -----------------------------
+
 class StudentDetailsScreen extends StatefulWidget {
   const StudentDetailsScreen({
     super.key,
     required this.student,
     required this.onStudentSaved,
   });
-
   static const routeName = '/student-details';
-
   final Student student;
   final Future<bool> Function(String, Student) onStudentSaved;
 
@@ -1052,7 +721,6 @@ class _StudentDetailsScreenState extends State<StudentDetailsScreen> {
       builder: (context) => _StudentEditDialog(student: _student),
     );
     if (!mounted || updatedStudent == null) return;
-
     final wasSaved = await widget.onStudentSaved(
       _student.studentId,
       updatedStudent,
@@ -1140,6 +808,9 @@ class _StudentDetailsScreenState extends State<StudentDetailsScreen> {
                       label: 'Favorite Subject',
                       value: _student.favoriteSubject,
                     ),
+
+                    const SizedBox(height: 10),
+                    _EnrollmentSection(student: _student),
                   ],
                 ),
               ),
@@ -1151,9 +822,656 @@ class _StudentDetailsScreenState extends State<StudentDetailsScreen> {
   }
 }
 
+// ----------------------------- _EnrollmentSection -----------------------------
+
+class _EnrollmentSection extends StatefulWidget {
+  final Student student;
+  const _EnrollmentSection({required this.student});
+  @override
+  State<_EnrollmentSection> createState() => _EnrollmentSectionState();
+}
+
+class _EnrollmentSectionState extends State<_EnrollmentSection> {
+  late final EnrollmentViewModel _vm;
+
+  @override
+  void initState() {
+    super.initState();
+    _vm = EnrollmentViewModel();
+    _vm.addListener(() {
+      if (mounted) setState(() {});
+    });
+    if (widget.student.id != null) _vm.loadData(widget.student.id!);
+  }
+
+  @override
+  void dispose() {
+    _vm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_vm.isLoading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(20),
+          child: CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(),
+        const SizedBox(height: 10),
+        const Text(
+          'Enrolled Subjects',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 10),
+        if (_vm.enrollments.isEmpty)
+          const Text(
+            'Not enrolled in any subjects yet.',
+            style: TextStyle(color: Colors.grey),
+          ),
+        ..._vm.enrollments.map((e) {
+          final sub = _vm.subjects.firstWhere(
+            (s) => s.id == e.subjectId,
+            orElse: () => const Subject(code: '', name: 'Unknown', units: 0),
+          );
+          final sched = _vm.getSchedule(e.scheduleId);
+          final grade = _vm.getGrade(e.id!);
+
+          return Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              title: Text(
+                sub.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                '${sched?.dayOfWeek ?? ''} ${sched?.startTime ?? ''} | ${sched?.room ?? ''}',
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    onPressed: () => _showGradeDialog(e.id!, grade?.score),
+                    child: Text(
+                      grade != null
+                          ? 'Grade: ${grade.score.toStringAsFixed(2)}'
+                          : 'Add Grade',
+                      style: TextStyle(
+                        color: grade != null
+                            ? Colors.green.shade700
+                            : Colors.indigo,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.cancel, color: Colors.red, size: 20),
+                    tooltip: 'Drop Subject',
+                    onPressed: () =>
+                        _vm.dropEnrollment(e.id!, widget.student.id!),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.add),
+          label: const Text('Enroll in Subject'),
+          onPressed: () => _showEnrollDialog(),
+        ),
+      ],
+    );
+  }
+
+  void _showEnrollDialog() {
+    int? selectedSubjectId;
+    int? selectedScheduleId;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Enroll in Subject'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<int>(
+                  decoration: const InputDecoration(labelText: 'Subject'),
+                  items: _vm.subjects
+                      .map(
+                        (s) =>
+                            DropdownMenuItem(value: s.id, child: Text(s.name)),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    setDialogState(() {
+                      selectedSubjectId = val;
+                      selectedScheduleId = null;
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
+                FutureBuilder<List<Schedule>>(
+                  future: selectedSubjectId == null
+                      ? Future.value([])
+                      : EnrollmentRepository().fetchSchedulesForSubject(
+                          selectedSubjectId!,
+                        ),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData) return const SizedBox();
+                    final schedules = snapshot.data!;
+                    return DropdownButtonFormField<int>(
+                      decoration: const InputDecoration(labelText: 'Schedule'),
+                      items: schedules
+                          .map(
+                            (s) => DropdownMenuItem(
+                              value: s.id,
+                              child: Text(
+                                '${s.dayOfWeek} ${s.startTime} (${s.room})',
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) {
+                        setDialogState(() => selectedScheduleId = val);
+                      },
+                    );
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed:
+                    (selectedSubjectId == null || selectedScheduleId == null)
+                    ? null
+                    : () async {
+                        final err = await _vm.enrollStudent(
+                          widget.student.id!,
+                          selectedSubjectId!,
+                          selectedScheduleId!,
+                        );
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                          if (err != null) {
+                            ScaffoldMessenger.of(
+                              ctx,
+                            ).showSnackBar(SnackBar(content: Text(err)));
+                          }
+                        }
+                      },
+                child: const Text('Enroll'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showGradeDialog(int enrollmentId, double? currentScore) {
+    // If the existing grade is > 5.0, we treat it as null/empty for the dropdown
+    final safeScore =
+        (currentScore != null && currentScore >= 1.0 && currentScore <= 5.0)
+        ? currentScore.toStringAsFixed(2)
+        : null;
+
+    String? selectedGrade = safeScore;
+    final customGradeCtrl = TextEditingController(text: safeScore ?? '');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Assign College Grade'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: selectedGrade,
+                  decoration: const InputDecoration(labelText: 'Select Grade'),
+                  items:
+                      [
+                            '1.0',
+                            '1.25',
+                            '1.5',
+                            '1.75',
+                            '2.0',
+                            '2.25',
+                            '2.5',
+                            '2.75',
+                            '3.0',
+                            '4.0',
+                            '5.0',
+                          ]
+                          .map(
+                            (g) => DropdownMenuItem(value: g, child: Text(g)),
+                          )
+                          .toList(),
+                  onChanged: (val) {
+                    setDialogState(() {
+                      selectedGrade = val;
+                      customGradeCtrl.text = val ?? '';
+                    });
+                  },
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'OR type a custom grade (1.0 to 5.0)',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: customGradeCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Custom Grade',
+                    hintText: 'e.g., 1.5',
+                  ),
+                  onChanged: (val) {
+                    // If they type manually, clear the dropdown
+                    if (val != selectedGrade) {
+                      setDialogState(() => selectedGrade = null);
+                    }
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final score = double.tryParse(customGradeCtrl.text);
+
+                  // Strict validation for 1.0 to 5.0
+                  if (score == null || score < 1.0 || score > 5.0) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Invalid Grade! Must be between 1.0 and 5.0.',
+                        ),
+                        backgroundColor: Colors.red,
+                      ),
+                    );
+                    return;
+                  }
+
+                  await _vm.saveGrade(enrollmentId, score, widget.student.id!);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ----------------------------- SubjectManagementScreen -----------------------------
+
+class SubjectManagementScreen extends StatefulWidget {
+  const SubjectManagementScreen({super.key});
+  @override
+  State<SubjectManagementScreen> createState() =>
+      _SubjectManagementScreenState();
+}
+
+class _SubjectManagementScreenState extends State<SubjectManagementScreen> {
+  List<Subject> _subjects = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    _subjects = await SubjectRepository().fetchAll();
+    if (mounted) setState(() => _loading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Subject Management')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _showAddDialog(),
+        icon: const Icon(Icons.add),
+        label: const Text('Add Subject'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _subjects.isEmpty
+          ? const Center(child: Text('No subjects found.'))
+          : ListView.builder(
+              itemCount: _subjects.length,
+              itemBuilder: (context, index) {
+                final s = _subjects[index];
+                return ListTile(
+                  leading: CircleAvatar(
+                    child: Text(
+                      s.code.isNotEmpty ? s.code.substring(0, 1) : '?',
+                    ),
+                  ),
+                  title: Text(s.name),
+                  subtitle: Text('${s.code} • ${s.units} Units'),
+                );
+              },
+            ),
+    );
+  }
+
+  void _showAddDialog() {
+    final codeCtrl = TextEditingController();
+    final nameCtrl = TextEditingController();
+    final unitsCtrl = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add Subject'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: codeCtrl,
+              decoration: const InputDecoration(labelText: 'Subject Code'),
+            ),
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(labelText: 'Subject Name'),
+            ),
+            TextField(
+              controller: unitsCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Units'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final subject = Subject(
+                code: codeCtrl.text.trim(),
+                name: nameCtrl.text.trim(),
+                units: int.tryParse(unitsCtrl.text) ?? 3,
+              );
+              await SubjectRepository().insert(subject);
+              if (ctx.mounted) {
+                Navigator.pop(ctx);
+                _load();
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ----------------------------- ScheduleManagementScreen -----------------------------
+
+class ScheduleManagementScreen extends StatefulWidget {
+  const ScheduleManagementScreen({super.key});
+  @override
+  State<ScheduleManagementScreen> createState() =>
+      _ScheduleManagementScreenState();
+}
+
+class _ScheduleManagementScreenState extends State<ScheduleManagementScreen> {
+  List<Schedule> _schedules = [];
+  List<Subject> _subjects = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    try {
+      _subjects = await SubjectRepository().fetchAll();
+      _schedules = await ScheduleRepository().fetchAll();
+    } catch (e) {
+      debugPrint('Error loading schedules: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Schedule Management')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _subjects.isEmpty ? null : () => _showAddDialog(),
+        icon: const Icon(Icons.add),
+        label: const Text('Add Schedule'),
+        tooltip: _subjects.isEmpty ? 'Add a subject first' : 'Add Schedule',
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _schedules.isEmpty
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.schedule, size: 60, color: Colors.grey.shade400),
+                  const SizedBox(height: 16),
+                  Text(
+                    'No schedules created yet.',
+                    style: TextStyle(fontSize: 18, color: Colors.grey.shade600),
+                  ),
+                ],
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: _schedules.length,
+              itemBuilder: (context, index) {
+                final s = _schedules[index];
+                final subject = _subjects.firstWhere(
+                  (sub) => sub.id == s.subjectId,
+                  orElse: () => const Subject(
+                    code: '',
+                    name: 'Unknown Subject',
+                    units: 0,
+                  ),
+                );
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.indigo.shade100,
+                      child: Icon(
+                        Icons.calendar_today,
+                        color: Colors.indigo.shade700,
+                      ),
+                    ),
+                    title: Text(
+                      '${subject.code} - ${subject.name}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      '${s.dayOfWeek} | ${s.startTime} - ${s.endTime}\nRoom: ${s.room} | Capacity: ${s.slotCapacity}',
+                    ),
+                    isThreeLine: true,
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
+  void _showAddDialog() {
+    int? selectedSubjectId;
+    String selectedDay = 'Monday';
+    final startCtrl = TextEditingController();
+    final endCtrl = TextEditingController();
+    final roomCtrl = TextEditingController();
+    final capCtrl = TextEditingController(text: '30');
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Add Schedule'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<int>(
+                    decoration: const InputDecoration(labelText: 'Subject'),
+                    items: _subjects
+                        .map(
+                          (s) => DropdownMenuItem(
+                            value: s.id,
+                            child: Text('${s.code} - ${s.name}'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) =>
+                        setDialogState(() => selectedSubjectId = val),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedDay,
+                    decoration: const InputDecoration(labelText: 'Day of Week'),
+                    items:
+                        [
+                              'Monday',
+                              'Tuesday',
+                              'Wednesday',
+                              'Thursday',
+                              'Friday',
+                              'Saturday',
+                              'Sunday',
+                            ]
+                            .map(
+                              (d) => DropdownMenuItem(value: d, child: Text(d)),
+                            )
+                            .toList(),
+                    onChanged: (val) =>
+                        setDialogState(() => selectedDay = val!),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: startCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Start Time',
+                            hintText: 'e.g., 08:00',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: endCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'End Time',
+                            hintText: 'e.g., 10:00',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: roomCtrl,
+                    decoration: const InputDecoration(labelText: 'Room'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: capCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Slot Capacity',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: selectedSubjectId == null
+                    ? null
+                    : () async {
+                        if (startCtrl.text.isEmpty ||
+                            endCtrl.text.isEmpty ||
+                            roomCtrl.text.isEmpty) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                              content: Text('Please fill in all fields.'),
+                            ),
+                          );
+                          return;
+                        }
+                        final schedule = Schedule(
+                          subjectId: selectedSubjectId!,
+                          dayOfWeek: selectedDay,
+                          startTime: startCtrl.text.trim(),
+                          endTime: endCtrl.text.trim(),
+                          room: roomCtrl.text.trim(),
+                          slotCapacity: int.tryParse(capCtrl.text) ?? 30,
+                        );
+                        await ScheduleRepository().insert(schedule);
+                        if (ctx.mounted) {
+                          Navigator.pop(ctx);
+                          _load();
+                        }
+                      },
+                child: const Text('Save'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ----------------------------- _StudentEditDialog -----------------------------
+
 class _StudentEditDialog extends StatefulWidget {
   const _StudentEditDialog({required this.student});
-
   final Student student;
 
   @override
@@ -1204,31 +1522,15 @@ class _StudentEditDialogState extends State<_StudentEditDialog> {
     super.dispose();
   }
 
-  String? _validateRequired(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'This field is required.';
-    }
-    return null;
-  }
-
-  String? _validateStudentId(String? value) {
-    final requiredError = _validateRequired(value);
-    if (requiredError != null) return requiredError;
-
-    final studentId = value!.trim();
-    if (studentId != widget.student.studentId &&
-        students.any((student) => student.studentId == studentId)) {
-      return 'A student with this ID already exists.';
-    }
-    return null;
-  }
+  String? _validateRequired(String? value) =>
+      (value == null || value.trim().isEmpty)
+      ? 'This field is required.'
+      : null;
 
   String? _validateAge(String? value) {
     if (value == null || value.trim().isEmpty) return null;
     final age = int.tryParse(value.trim());
-    if (age == null || age < 1) {
-      return 'Enter a valid age.';
-    }
+    if (age == null || age < 1) return 'Enter a valid age.';
     return null;
   }
 
@@ -1250,8 +1552,8 @@ class _StudentEditDialogState extends State<_StudentEditDialog> {
 
   void _saveStudent() {
     if (!_formKey.currentState!.validate()) return;
-
     final updatedStudent = Student(
+      id: widget.student.id,
       image: widget.student.image,
       name: _nameController.text.trim(),
       studentId: _studentIdController.text.trim(),
@@ -1285,7 +1587,6 @@ class _StudentEditDialogState extends State<_StudentEditDialog> {
               key: 'student-id',
               label: 'Student ID',
               controller: _studentIdController,
-              validator: _validateStudentId,
             ),
             _buildTextField(
               key: 'student-course',
@@ -1340,9 +1641,10 @@ class _StudentEditDialogState extends State<_StudentEditDialog> {
   }
 }
 
+// ----------------------------- _StudentDetail -----------------------------
+
 class _StudentDetail extends StatelessWidget {
   const _StudentDetail({required this.label, required this.value});
-
   final String label;
   final String value;
 
@@ -1372,9 +1674,10 @@ class _StudentDetail extends StatelessWidget {
   }
 }
 
+// ----------------------------- Empty / Loading states -----------------------------
+
 class _EmptyStudentState extends StatelessWidget {
   const _EmptyStudentState();
-
   @override
   Widget build(BuildContext context) {
     return Center(
@@ -1400,7 +1703,6 @@ class _EmptyStudentState extends StatelessWidget {
 
 class _LoadingStudentState extends StatelessWidget {
   const _LoadingStudentState();
-
   @override
   Widget build(BuildContext context) {
     return Center(
